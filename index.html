@@ -603,9 +603,33 @@ async function init(){
   for (let i = 0; i <= 6; i++){ const x = LX0 + 0.2 + i * (LX1 - LX0 - 0.4) / 6; perim.push([x, LZ0 + 0.2], [x, LZ1 - 0.2]); }
   for (let z = LZ0 + 2.2; z < LZ1 - 2; z += 2.2) perim.push([LX0 + 0.2, z], [LX1 - 0.2, z]);
   const colH = LY - 0.36 - TTOP - 0.3;
+  // perimeter girder right under the slab edge: every stilt bears on it through a gusset plate
+  const GB = LY - 0.36, GH = 0.34, gy = GB - GH / 2, inTower = (x, z) => x > TX0 && x < TX1 && z > TZ0 && z < TZ1;
+  addBox(M.steel, (LX0 + LX1) / 2, gy, LZ0 + 0.2, LX1 - LX0 - 0.2, GH, 0.24); addBox(M.steel, (LX0 + LX1) / 2, gy, LZ1 - 0.2, LX1 - LX0 - 0.2, GH, 0.24);
+  addBox(M.steel, LX0 + 0.2, gy, 0, 0.24, GH, LZ1 - LZ0 - 0.2); addBox(M.steel, LX1 - 0.2, gy, 0, 0.24, GH, LZ1 - LZ0 - 0.2);
+  // a second girder line over the tower's edges, so the slab is carried where it leaves the tower
+  for (const x of [TX0, TX1]) addBox(M.steel, x, gy, 0, 0.24, GH, LZ1 - LZ0 - 0.2);
+  for (const z of [TZ0, TZ1]) addBox(M.steel, (LX0 + LX1) / 2, gy, z, LX1 - LX0 - 0.2, GH, 0.24);
+  const stiltTop = (x, z) => V(x, GB - GH, z), stiltFoot = (x, z) => V(clampTo(x, TX0, TX1), TTOP - 2.4, clampTo(z, TZ0, TZ1));
   for (const [x, z] of perim){
-    if (x > TX0 && x < TX1 && z > TZ0 && z < TZ1) addBox(M.steel, x, TTOP + 0.3 + colH / 2, z, 0.22, colH, 0.22);
-    else addBeam(M.steel, V(x, LY - 0.36, z), V(clampTo(x, TX0, TX1), TTOP - 2.4, clampTo(z, TZ0, TZ1)), 0.2, 0.2);
+    if (inTower(x, z)) addBox(M.steel, x, TTOP + 0.3 + (GB - GH - TTOP - 0.3) / 2, z, 0.22, GB - GH - TTOP - 0.3, 0.22);
+    else {
+      const a = stiltTop(x, z), b = stiltFoot(x, z); addBeam(M.steel, a, b, 0.2, 0.2);
+      addBox(M.steel, x, GB - GH - 0.05, z, 0.36, 0.1, 0.36);                                                   // gusset under the girder
+      const n = V(Math.sign(Math.round((b.x - x) * 10)), 0, Math.sign(Math.round((b.z - z) * 10)));            // bearing plate on the tower face
+      addBox(M.steel, b.x + n.x * 0.02, b.y, b.z + n.z * 0.02, n.x ? 0.05 : 0.45, 0.45, n.z ? 0.05 : 0.45);
+    }
+  }
+  // X-bracing between neighbouring stilts along each edge
+  const edges = [];
+  { const xs = [], zs = []; for (let i = 0; i <= 6; i++) xs.push(LX0 + 0.2 + i * (LX1 - LX0 - 0.4) / 6); for (let z = LZ0 + 2.2; z < LZ1 - 2; z += 2.2) zs.push(z);
+    for (const zE of [LZ0 + 0.2, LZ1 - 0.2]) edges.push(xs.map(x => [x, zE]));
+    for (const xE of [LX0 + 0.2, LX1 - 0.2]) edges.push([[xE, LZ0 + 0.2], ...zs.map(z => [xE, z]), [xE, LZ1 - 0.2]]); }
+  const along = (x, z, t) => stiltTop(x, z).lerp(stiltFoot(x, z), t);
+  for (const e of edges) for (let i = 0; i + 1 < e.length; i++){
+    const [ax, az] = e[i], [bx, bz] = e[i + 1]; if (inTower(ax, az) || inTower(bx, bz)) continue;
+    addBeam(M.steel, along(ax, az, 0.02), along(bx, bz, 0.5), 0.08, 0.08); addBeam(M.steel, along(bx, bz, 0.02), along(ax, az, 0.5), 0.08, 0.08);
+    addBeam(M.steel, along(ax, az, 0.5), along(bx, bz, 0.5), 0.1, 0.1);                                        // waist tie
   }
   for (const x of [TX0 + 0.25, TX1 - 0.25]) for (const z of [TZ0 + 0.25, TZ1 - 0.25]) addBox(M.steel, x, TTOP + 0.3 + colH / 2, z, 0.26, colH, 0.26);
   for (let z = LZ0 + 0.6; z < LZ1; z += 1.8) addBox(M.steel, (LX0 + LX1) / 2, LY - 0.47, z, LX1 - LX0, 0.22, 0.14);
@@ -1095,6 +1119,11 @@ async function init(){
     // suspended lower balcony (seen through the upper balcony hollow)
     for (let z = -1.5 + 0.09; z < 4.5; z += 0.18) plank(M.deck, -9.475, LY + 0.04, z, 5.05, 0.04, 0.165, { color: woodOut() }, 1.5);
     addBox(M.steel, -9.475, LY - 0.1, 1.5, 5.05, 0.2, 6.0, { color: 0x555a5e });
+    for (const z of [-1.4, 1.5, 4.4]){ addBox(M.steel, -9.5, LY - 0.36, z, 5.0, 0.32, 0.2);                         // cantilever girders off the slab
+      for (const x of [-11.8, -9.4]){ const a = V(x, LY - 0.52, z), b = V(TX0, TTOP - 5.5, clampTo(z, TZ0, TZ1)); addBeam(M.steel, a, b, 0.18, 0.18); addBox(M.steel, x, LY - 0.55, z, 0.3, 0.08, 0.3); addBox(M.steel, b.x - 0.02, b.y, b.z, 0.05, 0.45, 0.45); } }
+    addBox(M.steel, -11.9, LY - 0.36, 1.5, 0.2, 0.32, 6.0);
+    for (const [z0, z1] of [[-1.4, 1.5], [1.5, 4.4]]) for (const t of [0, 1]){ const za = t ? z1 : z0, zb = t ? z0 : z1;
+      const fa = V(-11.8, LY - 0.52, za).lerp(V(TX0, TTOP - 5.5, clampTo(za, TZ0, TZ1)), 0.02), fb = V(-11.8, LY - 0.52, zb).lerp(V(TX0, TTOP - 5.5, clampTo(zb, TZ0, TZ1)), 0.45); addBeam(M.steel, fa, fb, 0.07, 0.07); }
     railing([[-6.95, -1.5], [-12, -1.5], [-12, 4.5], [-6.95, 4.5]], LY + 0.06, 1.0);
     for (const z of [-1.45, 1.5, 4.45]) addBeam(M.steel, V(-11.95, LY + 1.06, z), V(-7.1, CY - 0.05, z), 0.03, 0.03);
     stringLights(V(-7.05, LY + 1.1, -1.45), V(-12, LY + 1.1, -1.45), 0.25, 0.5);
