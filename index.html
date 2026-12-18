@@ -2,12 +2,16 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#04060a">
 <title>Amagumo · Rooftop in the Rain</title>
 <style>
 :root{--fg:#d6e6f2;--dim:#8aa3b5;--acc:#ff4fb8;--acc2:#38d6ff}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;overflow:hidden;background:#04060a;color:var(--fg);font:13px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+html,body{margin:0;height:100%;height:100dvh;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:none;background:#04060a;color:var(--fg);font:13px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
 canvas{display:block;outline:none}
 #panel{position:fixed;top:14px;right:14px;width:256px;padding:14px 16px 12px;background:rgba(8,12,20,.72);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(140,200,255,.16);border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.45);transition:opacity .35s,transform .35s;z-index:5}
 #panel h1{margin:0 0 8px;font-size:12px;letter-spacing:.16em;text-transform:uppercase;font-weight:650;background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent}
@@ -34,6 +38,30 @@ body.clean:not(.fs) #show{display:block}
 #toast{position:fixed;left:50%;top:18px;transform:translateX(-50%);padding:8px 14px;border-radius:8px;background:rgba(0,0,0,.6);color:#cfe;font-size:12px;opacity:0;transition:opacity .6s;pointer-events:none;z-index:6}
 #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#04060a;z-index:10;letter-spacing:.25em;text-transform:uppercase;font-size:12px;color:var(--dim);transition:opacity 1s}
 #loading.done{opacity:0;pointer-events:none}
+#panel,#show{right:max(14px,env(safe-area-inset-right));top:max(14px,env(safe-area-inset-top))}
+#panel{max-height:calc(100dvh - 28px);overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch}
+.music{display:flex;gap:8px;align-items:center;margin-top:8px}
+.music label{display:flex;gap:6px;align-items:center;font-size:12px;white-space:nowrap;cursor:pointer}
+.music input[type=checkbox]{accent-color:var(--acc2);margin:0}
+.music input[type=range]{flex:1}
+/* phones in landscape: a compact panel docked to the right, sized to the short screen */
+@media (pointer:coarse) and (orientation:landscape) and (max-height:540px){
+  html,body{font-size:12px}
+  #panel{width:228px;padding:9px 11px 8px;top:max(8px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));max-height:calc(100dvh - 16px);border-radius:10px}
+  #panel h1{margin-bottom:4px}
+  .row{margin:5px 0}
+  .checks{margin:7px 0 6px;gap:6px 8px}
+  .cap{margin-top:6px}
+  .views button{padding:7px 0}
+  .btns{margin-top:7px}
+  .sub{display:none}
+  #show{top:max(8px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));padding:9px 13px;opacity:.7}
+}
+/* phones held upright: ask to rotate */
+#rotate{position:fixed;inset:0;z-index:20;display:none;flex-direction:column;gap:14px;align-items:center;justify-content:center;background:rgba(4,6,10,.92);color:var(--fg);letter-spacing:.18em;text-transform:uppercase;font-size:12px;text-align:center}
+#rotate .ph{width:34px;height:58px;border:2px solid var(--acc2);border-radius:7px;animation:tilt 2.4s ease-in-out infinite}
+@keyframes tilt{0%,30%{transform:rotate(0)}60%,100%{transform:rotate(-90deg)}}
+@media (pointer:coarse) and (orientation:portrait) and (max-width:540px){ #rotate{display:flex} }
 </style>
 <script type="importmap">
 { "imports": {
@@ -45,6 +73,8 @@ body.clean:not(.fs) #show{display:block}
 <body>
 <div id="loading">Building the city…</div>
 <div id="toast"></div>
+<div id="rotate"><div class="ph"></div>Turn your phone sideways</div>
+<audio id="music" src="audio/patterns_on_the_glass.mp3" loop preload="auto" playsinline></audio>
 <button id="show" title="Show controls (H)">☰</button>
 <div id="panel">
   <h1>Amagumo · Night Rain</h1>
@@ -56,6 +86,7 @@ body.clean:not(.fs) #show{display:block}
     <label><input id="sound" type="checkbox"> Rain sound</label>
     <label><input id="bloom" type="checkbox" checked> Neon glow</label>
   </div>
+  <div class="music"><label><input id="musicOn" type="checkbox" checked> Music</label><input id="musicVol" type="range" min="0" max="100" value="55" aria-label="Music volume"></div>
   <div class="cap">Views</div>
   <div class="views">
     <button data-view="overview">Overview</button><button data-view="balcony">Balcony</button><button data-view="room">Room</button><button data-view="pond">Pond</button><button data-view="lower">Lower level</button><button data-view="hollow">Hollow</button>
@@ -64,7 +95,7 @@ body.clean:not(.fs) #show{display:block}
     <button id="fs" class="primary">⛶ Fullscreen</button>
     <button id="hide">Hide controls</button>
   </div>
-  <div class="sub">Drag to rotate · scroll to zoom · right-drag to pan<br><kbd>F</kbd> fullscreen · <kbd>H</kbd> show/hide controls</div>
+  <div class="sub">Drag to rotate · scroll or pinch to zoom · right-drag or two-finger drag to pan<br><kbd>F</kbd> fullscreen · <kbd>H</kbd> show/hide controls</div>
 </div>
 
 <script type="module">
@@ -97,8 +128,10 @@ function blob(g, x, y, r, rgb, a){ const rg = g.createRadialGradient(x, y, 0, x,
 function speckle(g, w, h, n, fn){ for (let i = 0; i < n; i++){ g.fillStyle = fn(); const s = R(0.6, 2.2); g.fillRect(rnd() * w, rnd() * h, s, s); } }
 
 /* ============================================================ renderer / scene */
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+// phones and tablets: smaller canvases and buffers (iOS Safari kills tabs that use too much canvas/GPU memory)
+const LOW = matchMedia('(pointer: coarse)').matches || /iPhone|iPad|Android/i.test(navigator.userAgent);
+const renderer = new THREE.WebGLRenderer({ antialias: !LOW, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, LOW ? 1.5 : 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
@@ -181,7 +214,7 @@ function beamMesh(a, b, t1, t2, mat){
 
 /* ============================================================ textures */
 function makeCityEnv(){
-  const W = 8192, H = 4096, S = W / 4096, hz = H * 0.5;
+  const W = LOW ? 4096 : 8192, H = W / 2, S = W / 4096, hz = H * 0.5;
   const [c, g] = cnv(W, H);
   let gr = g.createLinearGradient(0, 0, 0, H);
   gr.addColorStop(0, '#020409'); gr.addColorStop(0.25, '#0a141d'); gr.addColorStop(0.44, '#1d3242'); gr.addColorStop(0.5, '#2c4555');
@@ -456,7 +489,7 @@ function init(){
   const envTex = makeCityEnv();
   scene.background = envTex;
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromEquirectangular(envTex).texture;
+  scene.environment = pmrem.fromEquirectangular(envTex).texture; pmrem.dispose();
   scene.environmentIntensity = 0.9;
 
   const woodTex = makeWoodTex();
@@ -494,12 +527,12 @@ function init(){
   /* ---------- lights ---------- */
   L.hemi = new THREE.HemisphereLight(0x46627e, 0x120f14, 0.45); scene.add(L.hemi);
   L.moon = new THREE.DirectionalLight(0x8fb0e0, 0.7); L.moon.position.set(-25, 40, 18); L.moon.target.position.set(-2, 0, 0);
-  L.moon.castShadow = true; L.moon.shadow.mapSize.set(2048, 2048); const sc = L.moon.shadow.camera; sc.left = -20; sc.right = 20; sc.top = 20; sc.bottom = -20; sc.near = 5; sc.far = 100;
+  L.moon.castShadow = true; L.moon.shadow.mapSize.setScalar(LOW ? 1024 : 2048); const sc = L.moon.shadow.camera; sc.left = -20; sc.right = 20; sc.top = 20; sc.bottom = -20; sc.near = 5; sc.far = 100;
   L.moon.shadow.bias = -0.0004; L.moon.shadow.normalBias = 0.03; scene.add(L.moon, L.moon.target);
   const pinkFill = new THREE.PointLight(0xff3aa8, 90, 45, 1.6); pinkFill.position.set(-22, 7, 10); scene.add(pinkFill);
   const cyanFill = new THREE.PointLight(0x2fd0ff, 80, 45, 1.6); cyanFill.position.set(18, 9, -12); scene.add(cyanFill);
   const spot = new THREE.SpotLight(0xffb070, 55, 14, 1.15, 0.75, 1.8); spot.position.set(-1.2, 3.25, -3.0); spot.target.position.set(-1.4, 0.4, -3.3);
-  spot.castShadow = true; spot.shadow.mapSize.set(1024, 1024); spot.shadow.bias = -0.0008; scene.add(spot, spot.target);
+  spot.castShadow = true; spot.shadow.mapSize.setScalar(LOW ? 512 : 1024); spot.shadow.bias = -0.0008; scene.add(spot, spot.target);
   for (const x of [-4.6, -1.5, 1.6]){ const p = new THREE.PointLight(0xffb36b, 5, 10, 2); p.position.set(x, 2.65, 0.8); scene.add(p); anim.bulbs.push(p); }
   const pondL = new THREE.PointLight(0xa040ff, 3, 6, 2); pondL.position.set(6.6, 0.9, 6.1); scene.add(pondL);
 
@@ -1253,7 +1286,7 @@ function makeFogTex(){
 }
 
 /* ============================================================ rain systems */
-const RAIN_MAX = 90000, RAIN_BOX = new THREE.Vector3(64, 40, 64);
+const RAIN_MAX = LOW ? 30000 : 90000, RAIN_BOX = new THREE.Vector3(64, 40, 64);
 function makeRain(){
   const pos = new Float32Array(RAIN_MAX * 6), end = new Float32Array(RAIN_MAX * 2), spd = new Float32Array(RAIN_MAX * 2);
   for (let i = 0; i < RAIN_MAX; i++){
@@ -1318,7 +1351,7 @@ function makeDrips(){
   });
   const obj = new THREE.LineSegments(g, mat); obj.frustumCulled = false; return { obj, mat, g };
 }
-const SPL_MAX = 4000;
+const SPL_MAX = LOW ? 1500 : 4000;
 function makeSplashes(){
   const areas = [
     { x0: -7, x1: 3.4, z0: 1.35, z1: 6.9, y: () => 0.17 }, { x0: 3.6, x1: 9.8, z0: -6.8, z1: 1.0, y: () => 0.02 },
@@ -1418,8 +1451,18 @@ $('bloom').addEventListener('change', e => bloom.enabled = e.target.checked);
 $('sound').addEventListener('change', e => { state.sound = e.target.checked; if (state.sound && !audio) audio = initAudio(); if (audio && audio.ctx.state === 'suspended') audio.ctx.resume(); updateAudio(); });
 let toastT; function toast(msg){ const t = $('toast'); t.textContent = msg; t.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => t.style.opacity = 0, 2600); }
 const setClean = on => document.body.classList.toggle('clean', on);
-function enterFS(){ setClean(true); const el = document.documentElement; const r = (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el); if (r && r.catch) r.catch(() => {}); toast('Esc to exit fullscreen · H to show controls'); }
+function enterFS(){ setClean(true); const el = document.documentElement; const fn = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!fn){ toast(LOW ? 'Tap ☰ for controls · Add to Home Screen for true fullscreen' : 'H to show controls'); return; }
+  const r = fn.call(el); if (r && r.catch) r.catch(() => {}); toast(LOW ? 'Tap ☰ for controls' : 'Esc to exit fullscreen · H to show controls'); }
 $('fs').addEventListener('click', enterFS);
+const music = $('music'); music.volume = 0.55;
+let musicArmed = true;
+function playMusic(){ if (!$('musicOn').checked) return; const p = music.play(); if (p && p.catch) p.catch(() => {}); }
+function armMusic(){ if (!musicArmed) return; musicArmed = false; playMusic(); for (const ev of ['pointerup', 'touchend', 'keydown']) removeEventListener(ev, armMusic, true); }
+for (const ev of ['pointerup', 'touchend', 'keydown']) addEventListener(ev, armMusic, true);
+$('musicOn').addEventListener('change', e => { if (e.target.checked) playMusic(); else music.pause(); });
+$('musicVol').addEventListener('input', e => { music.volume = e.target.value / 100; });
+document.addEventListener('visibilitychange', () => { if (document.hidden) music.pause(); else if (!musicArmed) playMusic(); });
 $('hide').addEventListener('click', () => { setClean(true); toast('Press H (or ☰) to show controls'); });
 $('show').addEventListener('click', () => setClean(false));
 const onFS = () => { const fs = !!(document.fullscreenElement || document.webkitFullscreenElement); document.body.classList.toggle('fs', fs); if (!fs) setClean(false); };
@@ -1442,7 +1485,8 @@ const clock = new THREE.Clock();
 let T = 0, nextBolt = 5, strikes = [], dropAcc = 0, waterAcc = 0;
 function resize(){
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); bloom.setSize(innerWidth, innerHeight);
+  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); bloom.setSize(innerWidth * (LOW ? 0.5 : 1), innerHeight * (LOW ? 0.5 : 1));
+  camera.fov = camera.aspect < 1 ? Math.min(75, 50 / Math.sqrt(camera.aspect)) : 50; camera.updateProjectionMatrix();   // keep the building in frame on narrow screens
   if (splash) splash.mat.uniforms.uPx.value = innerHeight * renderer.getPixelRatio() * 0.5 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
 }
 addEventListener('resize', resize);
@@ -1515,9 +1559,10 @@ function loop(){
 
 requestAnimationFrame(() => setTimeout(() => {
   try {
+    if (LOW) setClean(true);
     init(); resize();
     renderer.setAnimationLoop(loop);
-    setTimeout(() => $('loading').classList.add('done'), 150);
+    setTimeout(() => { $('loading').classList.add('done'); if (LOW && scene.background?.image){ scene.background.image.width = scene.background.image.height = 1; } }, 150);
   } catch (err){ $('loading').textContent = 'Error: ' + err.message; console.error(err); }
 }, 30));
 </script>

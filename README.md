@@ -26,10 +26,27 @@ Then open <http://localhost:8767>. three.js 0.170 loads from the jsDelivr CDN, s
 | Left-drag / right-drag | Orbit / pan |
 | Wheel | Zoom (limited to keep the apartment in frame) |
 | Panel sliders | Rain intensity, wind |
-| Panel toggles | Lightning, auto-rotate, rain sound, bloom |
+| Panel toggles | Lightning, auto-rotate, rain sound, neon glow, music + volume |
 | View buttons | Overview, Balcony, Room, Pond, Lower level, Hollow |
 | `F` / Fullscreen | Fullscreen with all controls hidden |
 | `H` / Hide | Hide the panel (☰ brings it back) |
+
+## Music
+
+`audio/patterns_on_the_glass.mp3` loops in the background. Browsers block autoplay, so it starts on your first tap, click or key press. It pauses when the tab is hidden.
+
+## Phones
+
+Open the page on a phone on the same Wi-Fi as the computer running the server: `http://<computer's LAN IP>:8767`. Hold the phone sideways. The scene fills the screen, and ☰ opens a compact panel.
+
+Touch devices get a lighter profile:
+- a 4096 px city backdrop instead of 8192 px, freed once it is uploaded to the GPU;
+- 1.5× pixel ratio and no MSAA;
+- half-resolution bloom;
+- smaller shadow maps;
+- fewer raindrops and splashes.
+
+iPhone Safari has no element fullscreen. Use *Share → Add to Home Screen* to launch it without browser bars.
 
 ## How it's built
 
@@ -42,3 +59,4 @@ Then open <http://localhost:8767>. three.js 0.170 loads from the jsDelivr CDN, s
 ## Files
 
 - `index.html`: the whole scene.
+- `audio/`: background music.
