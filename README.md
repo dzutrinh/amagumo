@@ -34,7 +34,7 @@ The site is served by GitHub Pages, set to *Deploy from a branch*, `main`, `/ (r
 | One finger / two fingers / pinch | Orbit / pan / zoom (touch) |
 | Panel sliders | Rain intensity, wind |
 | Panel toggles | Lightning, auto-rotate, rain sound, neon glow, music + volume |
-| View buttons | Overview, Balcony, Room, Pond, Lower level, Hollow, Upper room (inside), Lower room (inside) |
+| View buttons | Overview, Balcony, Room, Pond, Lower level, Hollow, Upper room (inside), Lower room (inside), Kitchen |
 | `F` / Fullscreen | Fullscreen with all controls hidden |
 | `H` / Hide | Hide the panel (☰ brings it back) |
 
