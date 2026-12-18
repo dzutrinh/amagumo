@@ -121,6 +121,7 @@ const HT = { x0: 1.5, x1: 2.3, z0: 3.2, z1: 3.9 };   // hatch in the lower deck:
 const DECK_HOLE = { x0: -4.6, x1: 0.4, z0: 2.6, z1: 5.4 };              // hollow in the main deck
 const LY = -4.0, CY = -0.3, LX0 = -6.95, LX1 = 10.0, LZ0 = -6.6, LZ1 = 6.6;  // lower level floor/ceiling/footprint
 const TX0 = -4.5, TX1 = 6.5, TZ0 = -5, TZ1 = 4.5, TTOP = -8.2;           // narrow support tower
+const GY = TTOP - 170, BLOCK = 60, STREET = 12;   // street level, city grid pitch, street width
 const hsl = (h, s, l) => new THREE.Color().setHSL(((h % 1) + 1) % 1, s, l, THREE.SRGBColorSpace);
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const AX = V(1, 0, 0), AY = V(0, 1, 0);
@@ -1298,9 +1299,11 @@ function init(){
   const redLight = new THREE.MeshStandardMaterial({ color: 0, emissive: 0xff2020, emissiveIntensity: 6 });
   const unitCyl = n => new THREE.CylinderGeometry(0.5, 0.5, 1, n, 1);
   const cyl8 = unitCyl(8), cyl32 = unitCyl(32);
+  const bigBlocks = new Set();
   function skyscraper(x, z, top, bw, rot, adIdx){
+    x = Math.round(x / BLOCK) * BLOCK; z = Math.round(z / BLOCK) * BLOCK; rot = Math.round(rot / PL) * PL; bw = Math.min(bw, BLOCK - STREET - 2); bigBlocks.add(x + ',' + z);
     const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rot; scene.add(g);
-    const bot = -420, fr = [0.6, 0.78, 0.9, 1.0], neon = pick(neonMats);
+    const bot = GY, fr = [0.6, 0.78, 0.9, 1.0], neon = pick(neonMats);
     let w = bw, d = bw * R(0.75, 1.0), y0 = bot;
     const piece = (geo, sx, sy, sz, py, mat) => { const m = new THREE.Mesh(geo, mat); m.scale.set(sx, sy, sz); m.position.y = py; g.add(m); return m; };
     fr.forEach((f, t) => {
@@ -1333,13 +1336,79 @@ function init(){
     const col = rnd() < 0.5 ? 0xfff2d0 : 0xff3030; const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowT, color: col, blending: THREE.AdditiveBlending, depthWrite: false, fog: true }));
     sp.scale.setScalar(R(2, 4)); scene.add(sp); anim.traffic.push({ sp, r: R(80, 220), y: R(10, 70), w: R(0.015, 0.04) * (rnd() < 0.5 ? -1 : 1), p: R(0, TAU) });
   }
+  /* ---------- street level far below: wet asphalt grid, low-rise blocks, moving traffic ---------- */
+  {
+    // ground texture: one 480 m tile = 8x8 blocks; streets on the cell borders
+    const N = 2048, cell = N / 8, sw = cell * STREET / BLOCK, [c, g] = cnv(N, N), [ce, ge] = cnv(N, N);
+    g.fillStyle = '#16181c'; g.fillRect(0, 0, N, N); ge.fillStyle = '#000'; ge.fillRect(0, 0, N, N);
+    g.fillStyle = '#0a0c0f';
+    for (let i = 0; i <= 8; i++){ g.fillRect(i * cell - sw / 2, 0, sw, N); g.fillRect(0, i * cell - sw / 2, N, sw); }
+    speckle(g, N, N, 60000, () => `rgba(${pick(['40,44,50', '5,6,8', '28,30,34'])},${R(0.2, 0.6)})`);
+    for (let i = 0; i < 300; i++) blob(g, rnd() * N, rnd() * N, R(8, 40), '60,70,85', R(0.1, 0.25));           // puddles
+    g.strokeStyle = 'rgba(200,170,80,0.35)'; g.lineWidth = 1.5; g.setLineDash([10, 12]);
+    for (let i = 0; i <= 8; i++){ g.beginPath(); g.moveTo(i * cell, 0); g.lineTo(i * cell, N); g.stroke(); g.beginPath(); g.moveTo(0, i * cell); g.lineTo(N, i * cell); g.stroke(); }
+    g.setLineDash([]); g.fillStyle = 'rgba(210,210,200,0.35)';
+    for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) for (let k = -3; k <= 3; k++){ g.fillRect(i * cell + k * 5 - 1.5, j * cell + sw / 2 + 2, 3, 10); g.fillRect(i * cell + sw / 2 + 2, j * cell + k * 5 - 1.5, 10, 3); }
+    // emissive: sodium street-lamp pools along the kerbs, shopfront neon along block edges
+    for (let i = 0; i <= 8; i++) for (let t = 0; t < N; t += cell / 4) for (const o of [-sw / 2 - 2, sw / 2 + 2]){
+      for (const [x, y] of [[i * cell + o, t + cell / 8], [t + cell / 8, i * cell + o]]){ const gr = ge.createRadialGradient(x, y, 0, x, y, 9); gr.addColorStop(0, 'rgba(255,170,80,0.9)'); gr.addColorStop(1, 'rgba(255,140,60,0)'); ge.fillStyle = gr; ge.fillRect(x - 9, y - 9, 18, 18); }
+    }
+    for (let i = 0; i < 260; i++){ const horiz = rnd() < 0.5, bi = RI(0, 7), bj = RI(0, 7), along = R(sw, cell - sw - 30), side = rnd() < 0.5 ? sw / 2 + 1 : cell - sw / 2 - 4;
+      ge.fillStyle = pick(['#ff2fa0', '#29d3ff', '#ffb02e', '#9b5bff', '#ff4a4a']); ge.globalAlpha = R(0.5, 0.9);
+      if (horiz) ge.fillRect(bi * cell + along, bj * cell + side, R(10, 30), 3); else ge.fillRect(bi * cell + side, bj * cell + along, 3, R(10, 30)); }
+    ge.globalAlpha = 1;
+    const reps = 3000 / 480, gt = ctex(c), et = ctex(ce); for (const t of [gt, et]){ t.repeat.set(reps, reps); t.anisotropy = 8; }
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), new THREE.MeshStandardMaterial({ map: gt, emissiveMap: et, emissive: 0xffffff, emissiveIntensity: 2.6, roughness: 0.22, metalness: 0.35, envMapIntensity: 1.6 }));
+    ground.rotation.x = -PL; ground.position.set(BLOCK / 2, GY, BLOCK / 2); scene.add(ground);
+
+    // low-rise blocks: up to four buildings per block, skipping our tower's block and the skyscraper blocks
+    const roofM = new THREE.MeshStandardMaterial({ color: 0x24272c, roughness: 0.8 }), lf = fac.clone(); lf.repeat.set(3, 4);
+    const wallM = new THREE.MeshStandardMaterial({ map: lf, emissiveMap: lf, emissive: 0xffffff, emissiveIntensity: 0.9, color: 0x7a7a7a, roughness: 0.6, metalness: 0.2 });
+    const mats = [wallM, wallM, roofM, roofM, wallM, wallM], R0 = LOW ? 7 : 10, list = [];
+    for (let i = -R0; i <= R0; i++) for (let j = -R0; j <= R0; j++){
+      const bx = i * BLOCK, bz = j * BLOCK; if ((i === 0 && j === 0) || bigBlocks.has(bx + ',' + bz) || Math.hypot(i, j) > R0 + 0.5) continue;
+      const half = (BLOCK - STREET) / 2 - 1;
+      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]){ if (rnd() < 0.15) continue;
+        const w = R(14, half - 1), d = R(14, half - 1), h = R(8, 62) * (rnd() < 0.1 ? 1.6 : 1);
+        list.push([bx + sx * (half - w / 2), GY + h / 2, bz + sz * (half - d / 2), w, h, d]); }
+    }
+    const blocks = new THREE.InstancedMesh(UBOX, mats, list.length);
+    list.forEach(([x, y, z, w, h, d], k) => { _m.compose(_p.set(x, y, z), _q.identity(), _s.set(w, h, d)); blocks.setMatrixAt(k, _m); blocks.setColorAt(k, hsl(R(0.55, 0.7), R(0, 0.15), R(0.5, 1))); });
+    blocks.frustumCulled = false; scene.add(blocks);
+    // rooftop clutter on the low-rise: water tanks and blinking aviation lights
+    for (let k = 0; k < list.length; k += 3){ const [x, y, z, w, h, d] = list[k]; addBox(M.dark, x + R(-w / 4, w / 4), y + h / 2 + 1.5, z + R(-d / 4, d / 4), R(3, 6), 3, R(3, 6)); }
+
+    // traffic: headlights one way, tail lights the other, flowing along every street
+    const NC = LOW ? 900 : 2600, L = BLOCK * (2 * R0 + 2), pos = new Float32Array(NC * 3), dat = new Float32Array(NC * 4);
+    for (let k = 0; k < NC; k++){
+      const axis = rnd() < 0.5 ? 0 : 1, line = RI(-R0 - 1, R0) * BLOCK + BLOCK / 2, dir = rnd() < 0.5 ? -1 : 1, lane = dir * R(1.6, 3.6);
+      pos.set([line + lane, GY + 0.8, 0], k * 3); dat.set([axis, dir * R(9, 18), rnd() * L, rnd()], k * 4);
+    }
+    const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); cg.setAttribute('aData', new THREE.BufferAttribute(dat, 4));
+    const carMat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: { uTime: uniforms.time, uPx: { value: 800 }, uL: { value: L } },
+      vertexShader: `uniform float uTime; uniform float uPx; uniform float uL; attribute vec4 aData; varying vec3 vCol; varying float vA;
+        void main(){
+          float t = mod(aData.z + uTime * aData.y, uL) - uL * 0.5;
+          vec3 p = aData.x < 0.5 ? vec3(position.x, position.y, t) : vec3(t, position.y, position.x);
+          vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
+          float d = -mv.z; gl_PointSize = max(2.0, uPx * 3.6 / d);
+          vCol = aData.y > 0.0 ? vec3(1.0, 0.95, 0.82) : vec3(1.0, 0.18, 0.12);
+          vA = (1.0 - smoothstep(180.0, 620.0, d)) * (0.75 + 0.25 * sin(uTime * 3.0 + aData.w * 40.0));
+        }`,
+      fragmentShader: `varying vec3 vCol; varying float vA; void main(){ vec2 q = gl_PointCoord - 0.5; float a = exp(-dot(q, q) * 18.0); gl_FragColor = vec4(vCol * 3.2, a * vA); }`,
+    });
+    const cars = new THREE.Points(cg, carMat); cars.frustumCulled = false; scene.add(cars); anim.carMat = carMat;
+  }
   // thick fog banks between the apartment and the city, plus mist in the abyss below
   const fogTex = [0, 1, 2].map(makeFogTex);
   anim.fog = []; anim.fogMats = [];
   for (let i = 0; i < 9; i++){ const m = new THREE.SpriteMaterial({ map: fogTex[i % 3], color: new THREE.Color(pick([0x8ea3b3, 0x8ea3b3, 0xa797b8, 0x86aebd])), transparent: true, opacity: R(0.2, 0.36), depthWrite: false, fog: false }); m.userData.base = m.color.clone(); anim.fogMats.push(m); }
-  for (let i = 0; i < 56; i++){
+  const abyssMats = anim.fogMats.slice(0, 3).map(m => { const t = m.clone(); t.opacity *= 0.45; t.userData.base = m.userData.base.clone(); anim.fogMats.push(t); return t; });
+  for (let i = 0; i < 49; i++){
     const ring = i < 40, ang = rnd() * TAU, r = ring ? R(55, 125) : R(14, 90), y = ring ? R(-55, 30) : R(-75, -22);
-    const sp = new THREE.Sprite(pick(anim.fogMats)); const sc = ring ? R(55, 120) : R(60, 130); sp.scale.set(sc, sc * R(0.4, 0.7), 1);
+    const sp = new THREE.Sprite(ring ? pick(anim.fogMats.slice(0, 9)) : pick(abyssMats)); const sc = ring ? R(55, 120) : R(45, 90); sp.scale.set(sc, sc * R(0.4, 0.7), 1);
     sp.position.set(Math.cos(ang) * r, y, Math.sin(ang) * r); sp.renderOrder = 1; scene.add(sp); anim.fog.push({ sp, ang, r, w: R(0.003, 0.008) * (rnd() < 0.5 ? -1 : 1) });
   }
 
@@ -1734,6 +1803,7 @@ function resize(){
   renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); bloom.setSize(innerWidth * (LOW ? 0.5 : 1), innerHeight * (LOW ? 0.5 : 1));
   camera.fov = camera.aspect < 1 ? Math.min(75, 50 / Math.sqrt(camera.aspect)) : 50; camera.updateProjectionMatrix();   // keep the building in frame on narrow screens
   if (splash) splash.mat.uniforms.uPx.value = innerHeight * renderer.getPixelRatio() * 0.5 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  if (anim.carMat) anim.carMat.uniforms.uPx.value = innerHeight * renderer.getPixelRatio() * 0.5 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
 }
 addEventListener('resize', resize);
 
