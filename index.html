@@ -55,7 +55,6 @@ body.clean:not(.fs) #show{display:block}
     <label><input id="auto" type="checkbox"> Auto-rotate</label>
     <label><input id="sound" type="checkbox"> Rain sound</label>
     <label><input id="bloom" type="checkbox" checked> Neon glow</label>
-    <label><input id="paint" type="checkbox" checked> Painted look</label>
   </div>
   <div class="cap">Views</div>
   <div class="views">
@@ -76,7 +75,6 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
 /* ============================================================ utilities */
 let _seed = 20261218;
@@ -1381,62 +1379,6 @@ composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.55, 0.82);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
-// hand-painted look: anisotropic Kuwahara (brush strokes that follow edges) + canvas weave + soft ink edges + gouache palette
-const paint = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uPR: { value: 1 }, uTime: { value: 0 } },
-  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-  fragmentShader: `
-    uniform sampler2D tDiffuse; uniform vec2 uRes; uniform float uPR; varying vec2 vUv;
-    float lum(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
-    float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-    float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + 1.), f.x), f.y); }
-    void main(){
-      vec2 px = 1. / uRes, uv = vUv;
-      // edge-flow direction from the structure tensor
-      float gx = 0., gy = 0.;
-      for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++){ float l = lum(texture2D(tDiffuse, uv + vec2(i, j) * px * 1.5 * uPR).rgb); gx += float(i) * l * (j == 0 ? 2. : 1.); gy += float(j) * l * (i == 0 ? 2. : 1.); }
-      float ang = atan(gy, gx) + 1.5708; vec2 dir = vec2(cos(ang), sin(ang)), nor = vec2(-dir.y, dir.x);
-      float edge = clamp(length(vec2(gx, gy)) * 1.6, 0., 1.);
-      // warp the lookup slightly with paper noise so strokes are not machine-straight
-      vec2 wob = (vec2(vn(uv * uRes / 18.), vn(uv * uRes / 18. + 7.)) - 0.5) * px * 2.5 * uPR;
-      // 4-sector Kuwahara, stretched along the edge direction
-      vec3 m[4]; vec3 s2[4];
-      for (int k = 0; k < 4; k++){ m[k] = vec3(0.); s2[k] = vec3(0.); }
-      const int R = 3; float sc = uPR * 0.85;
-      for (int j = 0; j <= R; j++) for (int i = 0; i <= R; i++){
-        vec2 a = dir * float(i) * 1.4, b = nor * float(j) * 0.7;
-        vec3 c0 = texture2D(tDiffuse, uv + wob + ( a + b) * px * sc).rgb; m[0] += c0; s2[0] += c0 * c0;
-        vec3 c1 = texture2D(tDiffuse, uv + wob + (-a + b) * px * sc).rgb; m[1] += c1; s2[1] += c1 * c1;
-        vec3 c2 = texture2D(tDiffuse, uv + wob + (-a - b) * px * sc).rgb; m[2] += c2; s2[2] += c2 * c2;
-        vec3 c3 = texture2D(tDiffuse, uv + wob + ( a - b) * px * sc).rgb; m[3] += c3; s2[3] += c3 * c3;
-      }
-      float n = float((R + 1) * (R + 1)); vec3 col = vec3(0.); float wsum = 0.;
-      for (int k = 0; k < 4; k++){ vec3 mu = m[k] / n; vec3 v = abs(s2[k] / n - mu * mu); float sg = v.r + v.g + v.b; float w = 1. / (1. + pow(sg * 900., 4.)); col += mu * w; wsum += w; }
-      col /= wsum;
-      // gouache palette: lift shadows into blue-violet, gently posterise, richer colour
-      vec3 orig = texture2D(tDiffuse, uv).rgb;
-      col = max(col, orig * smoothstep(0.55, 0.95, lum(orig)));        // keep lamp sparkles crisp
-      col = mix(col, orig, 0.18);
-      col = col * col * (3. - 2. * col) * 0.35 + col * 0.65;          // gentle S-curve for painted contrast
-      float L = lum(col);
-      col = mix(vec3(L), col, 1.3);
-      col += vec3(0.02, 0.025, 0.05) * (1. - smoothstep(0., 0.35, L));
-      col = mix(col, floor(col * 14. + 0.5) / 14., 0.25);
-      // soft ink line on strong edges
-      col *= 1. - smoothstep(0.3, 0.9, edge) * 0.32;
-      // canvas weave + pigment granulation
-      vec2 q = gl_FragCoord.xy / uPR;
-      float weave = (sin(q.x * 1.7) * sin(q.y * 1.7)) * 0.5 + 0.5;
-      float gran = vn(q * 0.35) * 0.6 + vn(q * 1.3) * 0.4;
-      vec2 sp = vec2(dot(q, dir), dot(q, nor));
-      float stroke = vn(vec2(sp.x * 0.06, sp.y * 0.55)) * 0.6 + vn(vec2(sp.x * 0.12, sp.y * 1.1)) * 0.4;   // brush bristle streaks along the flow
-      col *= 0.92 + 0.04 * weave + 0.05 * gran + 0.07 * stroke;
-      // brushy vignette
-      vec2 d = vUv - 0.5; col *= 1. - dot(d, d) * (0.55 + 0.25 * vn(vUv * 6.));
-      gl_FragColor = vec4(col, 1.);
-    }`,
-});
-composer.addPass(paint);
 
 /* ============================================================ audio */
 let audio = null;
@@ -1473,7 +1415,6 @@ $('wind').addEventListener('input', e => { state.wind = e.target.value / 100; $(
 $('lightning').addEventListener('change', e => state.lightning = e.target.checked);
 $('auto').addEventListener('change', e => controls.autoRotate = e.target.checked);
 $('bloom').addEventListener('change', e => bloom.enabled = e.target.checked);
-$('paint').addEventListener('change', e => paint.enabled = e.target.checked);
 $('sound').addEventListener('change', e => { state.sound = e.target.checked; if (state.sound && !audio) audio = initAudio(); if (audio && audio.ctx.state === 'suspended') audio.ctx.resume(); updateAudio(); });
 let toastT; function toast(msg){ const t = $('toast'); t.textContent = msg; t.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => t.style.opacity = 0, 2600); }
 const setClean = on => document.body.classList.toggle('clean', on);
@@ -1502,7 +1443,6 @@ let T = 0, nextBolt = 5, strikes = [], dropAcc = 0, waterAcc = 0;
 function resize(){
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); bloom.setSize(innerWidth, innerHeight);
-  paint.uniforms.uPR.value = renderer.getPixelRatio(); paint.uniforms.uRes.value.set(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio());
   if (splash) splash.mat.uniforms.uPx.value = innerHeight * renderer.getPixelRatio() * 0.5 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
 }
 addEventListener('resize', resize);
