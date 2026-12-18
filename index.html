@@ -38,6 +38,12 @@ body.clean:not(.fs) #show{display:block}
 #toast{position:fixed;left:50%;top:18px;transform:translateX(-50%);padding:8px 14px;border-radius:8px;background:rgba(0,0,0,.6);color:#cfe;font-size:12px;opacity:0;transition:opacity .6s;pointer-events:none;z-index:6}
 #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#04060a;z-index:10;letter-spacing:.25em;text-transform:uppercase;font-size:12px;color:var(--dim);transition:opacity 1s}
 #loading.done{opacity:0;pointer-events:none}
+#loading{flex-direction:column;gap:18px}
+#loading .spin{width:34px;height:34px;border-radius:50%;border:2px solid rgba(255,255,255,.08);border-top-color:#ff3ea5;border-right-color:#29d3ff;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#loading .bar{width:min(260px,60vw);height:3px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden}
+#loading .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff3ea5,#29d3ff);box-shadow:0 0 10px #ff3ea5;transition:width .35s ease}
+#loading .step{font-size:10px;letter-spacing:.2em;opacity:.6;min-height:1em}
 #panel,#show{right:max(14px,env(safe-area-inset-right));top:max(14px,env(safe-area-inset-top))}
 #panel{max-height:calc(100dvh - 28px);overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch}
 .music{display:flex;gap:8px;align-items:center;margin-top:8px}
@@ -73,7 +79,7 @@ body.clean:not(.fs) #show{display:block}
 </script>
 </head>
 <body>
-<div id="loading">Building the city…</div>
+<div id="loading"><div class="spin"></div><div class="msg">Building the city…</div><div class="bar"><i id="loadBar"></i></div><div class="step" id="loadStep">&nbsp;</div></div>
 <div id="toast"></div>
 <div id="rotate"><div class="ph"></div>Turn your phone sideways</div>
 <audio id="music" src="audio/patterns_on_the_glass.mp3" loop preload="auto" playsinline></audio>
@@ -521,7 +527,10 @@ const anim = { koi: [], screens: [], curtains: [], bulbs: [], traffic: [] };
 const L = {};
 let rain, drips, splash;
 
-function init(){
+// loading screen: update the bar, then give the browser a frame to paint it before the next build step
+async function stage(label, pct){ $('loadBar').style.width = pct + '%'; $('loadStep').textContent = label; await new Promise(res => requestAnimationFrame(() => setTimeout(res, 0))); }
+async function init(){
+  await stage('Painting the sky', 3);
   /* ---------- environment ---------- */
   const envTex = makeCityEnv();
   scene.background = envTex;
@@ -565,6 +574,7 @@ function init(){
   const woodIn = () => pick([hsl(R(.06, .09), R(.35, .5), R(.45, .6)), hsl(R(.06, .08), R(.3, .45), R(.35, .48)), hsl(.08, .12, R(.5, .6))]);
   const woodOut = () => rnd() < 0.12 ? hsl(R(.48, .52), R(.2, .3), R(.4, .5)) : rnd() < 0.3 ? hsl(.08, R(.05, .15), R(.42, .55)) : hsl(R(.05, .09), R(.3, .5), R(.32, .5));
 
+  await stage('Lighting', 12);
   /* ---------- lights ---------- */
   L.hemi = new THREE.HemisphereLight(0x46627e, 0x120f14, 0.45); scene.add(L.hemi);
   L.moon = new THREE.DirectionalLight(0x8fb0e0, 0.7); L.moon.position.set(-25, 40, 18); L.moon.target.position.set(-2, 0, 0);
@@ -577,6 +587,7 @@ function init(){
   for (const x of [-4.6, -1.5, 1.6]){ const p = new THREE.PointLight(0xffb36b, 5, 10, 2); p.position.set(x, 2.65, 0.8); scene.add(p); anim.bulbs.push(p); }
   const pondL = new THREE.PointLight(0xa040ff, 3, 6, 2); pondL.position.set(6.6, 0.9, 6.1); scene.add(pondL);
 
+  await stage('Raising the tower', 14);
   /* ---------- support tower (narrow), lower-level slab, rooftop slab with a hollow ---------- */
   const fac = makeFacadeTex();
   const facMat = (w, h, inten, dens = 1) => { const m = fac.clone(); m.repeat.set(Math.max(1, Math.round(w / 6 * dens)), Math.max(1, Math.round(h / 26 * dens))); return new THREE.MeshStandardMaterial({ map: m, emissiveMap: m, emissive: 0xffffff, emissiveIntensity: inten, color: 0x8a8a8a, roughness: 0.6, metalness: 0.3 }); };
@@ -622,6 +633,7 @@ function init(){
     for (const [z0, z1] of spans){ let z = z0; while (z < z1 - 0.02){ const len = Math.min(z1 - z, R(1.2, 2.4)); plank(M.deck, x, 0.14, z + len / 2, len - 0.01, 0.04, 0.17, { ry: PL, color: woodOut() }); z += len; } }
   }
 
+  await stage('Framing the walls', 20);
   /* ---------- walls ---------- */
   for (let x = -6 + 0.11; x < 3; x += 0.22){ const h = roofY(-6.55) - FY; addBox(M.wood, x, FY + h / 2, -6.55, h, 0.21, 0.05, { rz: PL, color: woodOut() }); }
   const sidePlank = (x, z, y0, y1, c) => addBox(M.wood, x, (y0 + y1) / 2, z, y1 - y0, 0.21, 0.05, { rz: PL, ry: PL, color: c });
@@ -695,6 +707,7 @@ function init(){
   addBox(M.steel, -6.45, 1.25, -5.4, 0.55, 0.65, 0.85, { color: 0x9aa0a4 });
   const fan = new THREE.Mesh(new THREE.CircleGeometry(0.24, 20), M.dark); fan.position.set(-6.73, 1.25, -5.4); fan.rotation.y = -PL; scene.add(fan);
 
+  await stage('Furnishing the rooms', 28);
   /* ---------- interior ---------- */
   const rug = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 2.5), new THREE.MeshStandardMaterial({ map: makeRug(), roughness: 0.95 })); rug.rotation.x = -PL; rug.position.set(-1.0, FY + 0.006, -2.7); rug.receiveShadow = true; scene.add(rug);
   // desk
@@ -880,6 +893,7 @@ function init(){
     if (x === 2.6){ const p = new THREE.PointLight(0xffa040, 3, 6, 2); p.position.set(x, y - 0.1, z); scene.add(p); anim.bulbs.push(p); }
   }
 
+  await stage('Building the lower floor', 36);
   /* ---------- lower level (L1): enclosed room, shed, deck, suspended balcony ---------- */
   {
     const plk = (x, z, y0, y1, c, side) => addBox(M.wood, x, (y0 + y1) / 2, z, y1 - y0, 0.21, 0.05, side ? { rz: PL, ry: PL, color: c } : { rz: PL, color: c });
@@ -1087,6 +1101,7 @@ function init(){
     { const p = new THREE.PointLight(0xffb36b, 4, 9, 2); p.position.set(-10, LY + 1.0, -1.0); scene.add(p); anim.bulbs.push(p); }
   }
 
+  await stage('Railings and balcony', 46);
   /* ---------- railings ---------- */
   function railing(pts, y = 0, h = 1.05){
     for (let i = 0; i < pts.length - 1; i++){
@@ -1130,6 +1145,7 @@ function init(){
     addBox(M.steel, cx, LY + 0.02, z, 0.34, 0.04, 0.34);                                   // base plate
     addBox(M.steel, cx - 0.1, -3.2, z, 0.03, 0.5, 0.3);                                    // gusset where the brace meets the column
     addBeam(M.steel, V(cx - 0.05, -3.2, z), V(-12, -0.4, z), 0.14, 0.12); }
+  await stage('Filling the koi pond', 50);
   /* ---------- koi pond ---------- */
   const PX0 = 3.5, PX1 = 9.7, PZ0 = 1.2, PZ1 = 6.9, T = 0.35, RH = 0.55;
   const IX0 = PX0 + T, IX1 = PX1 - T, IZ0 = PZ0 + T, IZ1 = PZ1 - T;
@@ -1193,6 +1209,7 @@ function init(){
   const ns = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 1.37), new THREE.MeshBasicMaterial({ map: makeNeonSign(), color: new THREE.Color(2.6, 2.6, 2.6), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
   ns.position.set(3.9, 1.6, 1.2); scene.add(ns);
 
+  await stage('Planting the garden', 55);
   /* ---------- plants ---------- */
   const potG = new THREE.LatheGeometry([[0, 0], [0.7, 0], [0.74, 0.03], [0.9, 0.84], [1.0, 0.86], [1.02, 1.0], [0.93, 1.0], [0.9, 0.88]].map(([a, b]) => new THREE.Vector2(a, b)), 16);
   const soilG = new THREE.CircleGeometry(0.92, 14).rotateX(-PL);
@@ -1307,6 +1324,7 @@ function init(){
   for (let i = 0; i < 5; i++) cable(V(-7.12, roofY(-6) + 0.1, -6.2 + i * 0.12), V(-7.12 - R(0.1, 0.4), -R(4, 12), -6.4 + i * 0.15), R(0.2, 0.8), 0.014);
   for (let i = 0; i < 4; i++) cable(V(-15, 0.0, -2.8 + i * 0.4), V(-15.5 - R(0, 2), -R(6, 14), -2.5 + i), R(0.5, 1.5), 0.012);
 
+  await stage('Raising the skyline', 72);
   /* ---------- distant city towers, far behind the fog ---------- */
   const adTex = [0, 1, 2, 3, 4, 5].map(makeAd);
   const neonMats = [M.neonPink, M.neonCyan, M.neonPurple];
@@ -1350,6 +1368,7 @@ function init(){
     const col = rnd() < 0.5 ? 0xfff2d0 : 0xff3030; const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowT, color: col, blending: THREE.AdditiveBlending, depthWrite: false, fog: true }));
     sp.scale.setScalar(R(2, 4)); scene.add(sp); anim.traffic.push({ sp, r: R(80, 220), y: R(10, 70), w: R(0.015, 0.04) * (rnd() < 0.5 ? -1 : 1), p: R(0, TAU) });
   }
+  await stage('Laying the streets', 78);
   /* ---------- street level far below: wet asphalt grid, low-rise blocks, moving traffic ---------- */
   {
     // ground texture: one 480 m tile = 8x8 blocks; streets on the cell borders
@@ -1444,6 +1463,7 @@ function init(){
   flushBatches();
   leafMatGlobal && null;
 
+  await stage('Starting the rain', 88);
   /* ---------- rain, drips, splashes ---------- */
   rain = makeRain(); scene.add(rain.obj);
   drips = makeDrips(); scene.add(drips.obj);
@@ -1904,12 +1924,16 @@ function loop(){
   composer.render();
 }
 
-requestAnimationFrame(() => setTimeout(() => {
+requestAnimationFrame(() => setTimeout(async () => {
   try {
-    init(); resize();
+    await init(); resize();
+    await stage('Compiling shaders', 94);
+    if (renderer.compileAsync) await renderer.compileAsync(scene, camera);
+    composer.render();
+    await stage('Ready', 100);
     renderer.setAnimationLoop(loop);
     setTimeout(() => { $('loading').classList.add('done'); if (LOW && scene.background?.image){ scene.background.image.width = scene.background.image.height = 1; } }, 150);
-  } catch (err){ $('loading').textContent = 'Error: ' + err.message; console.error(err); }
+  } catch (err){ $('loading').querySelector('.msg').textContent = 'Error: ' + err.message; $('loading').querySelector('.spin').style.display = 'none'; console.error(err); }
 }, 30));
 </script>
 </body>
