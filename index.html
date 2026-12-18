@@ -160,14 +160,16 @@ const batches = new Map();
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion();
 const _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _d = new THREE.Vector3();
 const WHITE = new THREE.Color(1, 1, 1);
+let _hang = 0;   // set around inst() calls for things that swing in the wind (hanging vines, light strings)
 function inst(geo, mat, matrix, color){
   const key = geo.uuid + mat.uuid; let b = batches.get(key);
-  if (!b){ b = { geo, mat, m: [], c: [] }; batches.set(key, b); }
-  b.m.push(matrix.clone()); b.c.push(color ? (color.isColor ? color.clone() : new THREE.Color(color)) : WHITE.clone());
+  if (!b){ b = { geo, mat, m: [], c: [], h: [] }; batches.set(key, b); }
+  b.h.push(_hang); b.m.push(matrix.clone()); b.c.push(color ? (color.isColor ? color.clone() : new THREE.Color(color)) : WHITE.clone());
 }
 function flushBatches(){
   for (const b of batches.values()){
-    const im = new THREE.InstancedMesh(b.geo, b.mat, b.m.length);
+    let geo = b.geo; if (b.h.some(v => v > 0)){ geo = b.geo.clone(); geo.setAttribute('aHang', new THREE.InstancedBufferAttribute(Float32Array.from(b.h), 1)); }
+    const im = new THREE.InstancedMesh(geo, b.mat, b.m.length);
     for (let i = 0; i < b.m.length; i++){ im.setMatrixAt(i, b.m[i]); im.setColorAt(i, b.c[i]); }
     im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
     im.castShadow = !b.mat.transparent && !b.mat.userData.noShadow; im.receiveShadow = true; im.frustumCulled = false;
@@ -480,7 +482,38 @@ function makeGlow(){
 /* ============================================================ build */
 const FY = 0.42;                                   // room floor height
 const roofY = z => 4.6 - (z + 6.9) * (1.5 / 8.1);  // underside line of the roof
-const uniforms = { time: { value: 0 }, wind: { value: 0.25 } };
+const uniforms = { time: { value: 0 }, wind: { value: 0.25 }, wdir: { value: new THREE.Vector2(0.95, 0.32).normalize() } };
+// one wind field for everything that hangs: steady lean downwind with gusts, a pendulum swing and a sideways flutter.
+// aHang = how free the point is (metres of hanging length, or sag for strings); 0 = fixed.
+const WIND_GLSL = `
+uniform float uTime; uniform float uWind; uniform vec2 uWDir; attribute float aHang;
+vec3 windOffset(vec3 wp, float h){
+  if (h <= 0.0) return vec3(0.0);
+  float ph = wp.x * 0.37 + wp.z * 0.29;
+  float gust = 0.6 + 0.4 * sin(uTime * 0.53 + ph * 0.3) * sin(uTime * 0.21 + 1.7);
+  float amp = pow(h, 1.2) * (0.012 + uWind * 0.17);
+  float swing = sin(uTime * (0.9 + uWind * 1.4) + ph) * (0.45 + 0.35 * uWind);
+  float flutter = sin(uTime * (2.3 + uWind * 2.0) + ph * 2.3) * 0.3;
+  vec2 o = uWDir * amp * (uWind * 1.4 * gust + swing) + vec2(-uWDir.y, uWDir.x) * amp * flutter;
+  return vec3(o.x, 0.12 * length(o), o.y);
+}`;
+function addWind(mat){
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, rr) => {
+    if (prev) prev.call(mat, sh, rr);
+    sh.uniforms.uTime = uniforms.time; sh.uniforms.uWind = uniforms.wind; sh.uniforms.uWDir = uniforms.wdir;
+    sh.vertexShader = sh.vertexShader.replace('uniform float uTime; uniform float uWind;\n', '')
+      .replace('#include <common>', '#include <common>\n' + WIND_GLSL)
+      .replace('#include <project_vertex>', `vec4 mvPosition = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+  mvPosition = instanceMatrix * mvPosition;
+#endif
+  vec4 wpW = modelMatrix * mvPosition; wpW.xyz += windOffset(wpW.xyz, aHang);
+  mvPosition = viewMatrix * wpW;
+  gl_Position = projectionMatrix * mvPosition;`);
+  };
+  return mat;
+}
 let M, leafGeo, leafMatGlobal;
 const anim = { koi: [], screens: [], curtains: [], bulbs: [], traffic: [] };
 const L = {};
@@ -514,8 +547,8 @@ function init(){
     flower: new THREE.MeshStandardMaterial({ roughness: 0.6 }),
     glass: new THREE.MeshPhysicalMaterial({ color: 0xa8cad6, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 2 }),
     polycarb: new THREE.MeshPhysicalMaterial({ color: 0xd7eef2, roughness: 0.18, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false }),
-    bulb: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffbe72, emissiveIntensity: 7 }),
-    cable: new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.5 }),
+    bulb: addWind(new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffbe72, emissiveIntensity: 7 })),
+    cable: addWind(new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.5 })),
     neonPurple: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xb44dff, emissiveIntensity: 6 }),
     neonPink: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xff2fa8, emissiveIntensity: 5 }),
     neonCyan: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0x22e3ff, emissiveIntensity: 5 }),
@@ -784,12 +817,19 @@ function init(){
   addBeam(M.steel, V(-6, HY + 0.12, -0.35), V(3, HY + 0.12, -0.35), 0.02, 0.02);
 
   /* ---------- string lights + hanging bulbs ---------- */
+  // a tube along pts whose vertices swing by how far they sit from the two fixed ends
+  function swingTube(pts, a, b, k, seg, rad, rs){
+    const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), seg, rad, rs), pa = g.attributes.position, h = new Float32Array(pa.count), ab = b.clone().sub(a), L2 = ab.lengthSq(), v = V(0, 0, 0);
+    for (let i = 0; i < pa.count; i++){ v.fromBufferAttribute(pa, i).sub(a); const t = THREE.MathUtils.clamp(v.dot(ab) / L2, 0, 1); h[i] = k * 4 * t * (1 - t); }
+    g.setAttribute('aHang', new THREE.BufferAttribute(h, 1)); const m = new THREE.Mesh(g, M.cable); m.frustumCulled = false; return m;
+  }
   const sph = new THREE.SphereGeometry(1, 10, 8);
   function stringLights(a, b, sag, step){
     const n = Math.max(2, Math.round(a.distanceTo(b) / step)); const pts = [];
     for (let i = 0; i <= n * 4; i++){ const t = i / (n * 4); const p = a.clone().lerp(b, t); p.y -= sag * 4 * t * (1 - t); pts.push(p); }
-    scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), n * 6, 0.006, 4), M.cable));
-    for (let i = 1; i < n; i++){ const p = pts[i * 4]; _m.compose(_p.set(p.x, p.y - 0.045, p.z), _q.identity(), _s.set(0.032, 0.042, 0.032)); inst(sph, M.bulb, _m); }
+    scene.add(swingTube(pts, a, b, sag * 1.6, n * 6, 0.006, 4));
+    for (let i = 1; i < n; i++){ const p = pts[i * 4], t = i / n; _hang = sag * 1.6 * 4 * t * (1 - t) + 0.05; _m.compose(_p.set(p.x, p.y - 0.045, p.z), _q.identity(), _s.set(0.032, 0.042, 0.032)); inst(sph, M.bulb, _m); }
+    _hang = 0;
   }
   stringLights(V(-6.9, 2.95, 1.12), V(3.9, 2.95, 1.12), 0.35, 0.42);
   stringLights(V(-5.9, 3.7, -5.6), V(2.9, 3.4, -1.0), 0.4, 0.45);
@@ -1056,11 +1096,11 @@ function init(){
   // vines woven along railing tops
   for (const [a, b, c, d, y] of [[BX1, BZ0, BX0, BZ0, 1.17], [BX0, BZ0, BX0, BZ1, 1.17], [BX0, BZ1, BX1, BZ1, 1.17], [-7, 7, 3.4, 7, 1.21], [10, 7, 10, -7, 1.21], [HX0, HZ0, HX1, HZ0, 1.12],
     [DH.x0, DH.z0, DH.x1, DH.z0, 1.16], [DH.x0, DH.z1, DH.x1, DH.z1, 1.16], [-7.55, 6.52, 3.6, 6.52, LY + 1.06], [-12, -1.5, -12, 4.5, LY + 1.06]]) railVine(a, b, c, d, y);
-  const stemGeo = new THREE.BufferGeometry().setFromPoints(stemPts);
-  scene.add(new THREE.LineSegments(stemGeo, new THREE.LineBasicMaterial({ color: 0x1f2e18 })));
+  const stemGeo = new THREE.BufferGeometry().setFromPoints(stemPts); stemGeo.setAttribute('aHang', new THREE.Float32BufferAttribute(stemHang, 1));
+  const stems = new THREE.LineSegments(stemGeo, addWind(new THREE.LineBasicMaterial({ color: 0x1f2e18 }))); stems.frustumCulled = false; scene.add(stems);
 
   /* ---------- cables ---------- */
-  function cable(a, b, sag, r = 0.012){ const pts = []; for (let i = 0; i <= 30; i++){ const t = i / 30, p = a.clone().lerp(b, t); p.y -= sag * 4 * t * (1 - t); pts.push(p); } const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, r, 5), M.cable); m.castShadow = true; scene.add(m); }
+  function cable(a, b, sag, r = 0.012){ const pts = []; for (let i = 0; i <= 30; i++){ const t = i / 30, p = a.clone().lerp(b, t); p.y -= sag * 4 * t * (1 - t); pts.push(p); } const m = swingTube(pts, a, b, sag * 0.5, 60, r, 5); m.castShadow = true; scene.add(m); }
   cable(V(-7.1, 3.7, -4), V(-60, 14, -40), 6); cable(V(-7.1, 3.6, -3.5), V(-55, 6, -20), 7, 0.016); cable(V(-7.1, 3.8, -5.0), V(-48, 18, -60), 5);
   cable(V(4.1, 3.4, -2), V(50, 10, -30), 6); cable(V(-6.9, 2.9, 1.1), V(-15, 1.5, 5.0), 1.2, 0.008);
   for (let i = 0; i < 5; i++) cable(V(-7.12, roofY(-6) + 0.1, -6.2 + i * 0.12), V(-7.12 - R(0.1, 0.4), -R(4, 12), -6.4 + i * 0.15), R(0.2, 0.8), 0.014);
@@ -1197,7 +1237,7 @@ function leafMat(kind){
       transformed.x += cos(uTime * 1.9 + ph) * (0.02 + uWind * 0.1) * uv.y;
       #endif`);
   };
-  leafMats[kind] = m; return m;
+  addWind(m); leafMats[kind] = m; return m;
 }
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qc = new THREE.Quaternion();
 function addLeaf(x, y, z, yaw, tilt, w, l, droop, color, roll = 0, kind = 'broad'){
@@ -1212,18 +1252,20 @@ function addFlower(x, y, z, r, color){ _q.setFromAxisAngle(AY, rnd() * TAU); _m.
 const greenCol = () => rnd() < 0.1 ? hsl(R(0.92, 0.99), R(0.35, 0.55), R(0.2, 0.3)) : hsl(R(0.2, 0.34), R(0.35, 0.65), R(0.2, 0.38));
 const jit = c => c.clone().offsetHSL(R(-0.015, 0.015), R(-0.05, 0.05), R(-0.04, 0.04));
 const ivyCol = () => hsl(R(0.24, 0.33), R(0.4, 0.62), R(0.17, 0.31));
-const stemPts = [];
+const stemPts = [], stemHang = [];
 function vine(x, y, z, len, nx, nz, up = false){
-  const ph = R(0, TAU); let prev = null; const hasN = nx !== 0 || nz !== 0, baseYaw = Math.atan2(nx, nz), col = ivyCol();
+  const ph = R(0, TAU); let prev = null, prevH = 0; const hasN = nx !== 0 || nz !== 0, baseYaw = Math.atan2(nx, nz), col = ivyCol();
   for (let t = 0; t < len; t += R(0.045, 0.075)){
     const k = t / len, sway = Math.sin(t * 1.1 + ph) * 0.08;
     const px = x + nx * 0.05 + Math.sin(t * 2.3 + ph) * 0.04 + (nz !== 0 ? sway : 0);
     const pz = z + nz * 0.05 + Math.cos(t * 2.0 + ph) * 0.04 + (nx !== 0 ? sway : 0);
     const py = up ? y + t : y - t, P = V(px, py, pz);
-    if (prev) stemPts.push(prev, P); prev = P;
+    const hh = up ? t * 0.15 : t;
+    if (prev){ stemPts.push(prev, P); stemHang.push(prevH, hh); } prev = P; prevH = hh; _hang = hh;
     const sz = R(0.06, 0.13) * (1 - k * 0.35);
     addLeaf(px, py, pz, hasN ? baseYaw + R(-1.1, 1.1) : R(0, TAU), up ? R(0.3, 1.5) : R(1.6, 2.8), sz * 0.95, sz, 0.35, jit(col), R(-0.5, 0.5), 'ivy');
   }
+  _hang = 0;
 }
 function railVine(ax, az, bx, bz, y){
   const len = Math.hypot(bx - ax, bz - az); let t = R(0, 1);
@@ -1344,10 +1386,10 @@ function makeDrips(){
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aData', new THREE.BufferAttribute(a, 4));
   const mat = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, uniforms: { uTime: { value: 0 }, uOpacity: { value: 0.6 } },
-    vertexShader: `uniform float uTime; attribute vec4 aData; varying float vA;
+    transparent: true, depthWrite: false, uniforms: { uTime: { value: 0 }, uOpacity: { value: 0.6 }, uWind: { value: new THREE.Vector2() } },
+    vertexShader: `uniform float uTime; uniform vec2 uWind; attribute vec4 aData; varying float vA;
       void main(){ float H = position.y - aData.x; float fall = mod(uTime * aData.y * (0.5 + aData.z) + aData.z * H, H);
-        vec3 p = position; p.y -= fall; p.y += 0.22 * aData.w; vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
+        vec3 p = position; p.y -= fall; p.y += 0.22 * aData.w; p.xz += uWind * (fall + 0.22 * aData.w) * 0.35; vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
         vA = mix(1.0, 0.15, aData.w) * smoothstep(0.0, 0.3, fall); }`,
     fragmentShader: `uniform float uOpacity; varying float vA; void main(){ gl_FragColor = vec4(0.75, 0.85, 0.95, vA * uOpacity); }`,
   });
@@ -1500,12 +1542,13 @@ function loop(){
 
   // rain
   const tm = T % 1000;
-  const ru = rain.mat.uniforms; ru.uTime.value = tm; ru.uCam.value.copy(camera.position); ru.uWind.value.set(uniforms.wind.value * 0.45, uniforms.wind.value * 0.15);
+  const ru = rain.mat.uniforms; ru.uTime.value = tm; ru.uCam.value.copy(camera.position); const gw = uniforms.wind.value * (1 + 0.35 * Math.sin(T * 0.53) * Math.sin(T * 0.21 + 1.7)), wd = uniforms.wdir.value; ru.uWind.value.set(wd.x * gw * 1.1, wd.y * gw * 1.1);
+  drips.mat.uniforms.uWind.value.copy(ru.uWind.value);
   ru.uOpacity.value = 0.22 + 0.3 * r; rain.g.setDrawRange(0, Math.floor(RAIN_MAX * Math.pow(r, 1.25)) * 2);
   drips.mat.uniforms.uTime.value = tm; drips.g.setDrawRange(0, Math.floor(DRIP_MAX * Math.min(1, r * 1.6)) * 2);
   splash.mat.uniforms.uTime.value = tm; splash.g.setDrawRange(0, Math.floor(SPL_MAX * r));
   scene.fog.far = 530 - r * 180; scene.fog.near = 40 - r * 10;
-  for (const f of anim.fog){ f.ang += f.w * dt; f.sp.position.x = Math.cos(f.ang) * f.r; f.sp.position.z = Math.sin(f.ang) * f.r; }
+  for (const f of anim.fog){ f.ang += f.w * dt * (0.4 + uniforms.wind.value * 4); f.sp.position.x = Math.cos(f.ang) * f.r; f.sp.position.z = Math.sin(f.ang) * f.r; }
 
   // pond ripples
   const W = anim.water;
