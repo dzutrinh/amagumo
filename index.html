@@ -1441,10 +1441,11 @@ async function init(){
     for (let k = 0; k < list.length; k += 3){ const [x, y, z, w, h, d] = list[k]; addBox(M.dark, x + R(-w / 4, w / 4), y + h / 2 + 1.5, z + R(-d / 4, d / 4), R(3, 6), 3, R(3, 6)); }
 
     // traffic: headlights one way, tail lights the other, flowing along every street
-    const NC = LOW ? 900 : 2600, L = BLOCK * (2 * R0 + 2), pos = new Float32Array(NC * 3), dat = new Float32Array(NC * 4);
-    for (let k = 0; k < NC; k++){
+    const NCar = LOW ? 450 : 1300, NC = NCar * 2, L = BLOCK * (2 * R0 + 2), pos = new Float32Array(NC * 3), dat = new Float32Array(NC * 4);
+    for (let k = 0; k < NCar; k++){
       const axis = rnd() < 0.5 ? 0 : 1, line = RI(-R0 - 1, R0) * BLOCK + BLOCK / 2, dir = rnd() < 0.5 ? -1 : 1, lane = dir * R(1.6, 3.6);
-      pos.set([line + lane, GY + 0.8, 0], k * 3); dat.set([axis, dir * R(9, 18), rnd() * L, rnd()], k * 4);
+      const v = dir * R(9, 18), ph = rnd() * L, fl = rnd() * 0.5;   // one car = headlights in front, tail lights behind, same speed
+      for (const kind of [0, 1]){ const n = k * 2 + kind; pos.set([line + lane, GY + 0.8, 0], n * 3); dat.set([axis, v, ph, kind + fl], n * 4); }
     }
     const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); cg.setAttribute('aData', new THREE.BufferAttribute(dat, 4));
     const carMat = new THREE.ShaderMaterial({
@@ -1452,12 +1453,12 @@ async function init(){
       uniforms: { uTime: uniforms.time, uPx: { value: 800 }, uL: { value: L } },
       vertexShader: `uniform float uTime; uniform float uPx; uniform float uL; attribute vec4 aData; varying vec3 vCol; varying float vA;
         void main(){
-          float t = mod(aData.z + uTime * aData.y, uL) - uL * 0.5;
+          float kind = floor(aData.w); float t = mod(aData.z + uTime * aData.y + sign(aData.y) * (kind < 0.5 ? 2.2 : -2.2), uL) - uL * 0.5;
           vec3 p = aData.x < 0.5 ? vec3(position.x, position.y, t) : vec3(t, position.y, position.x);
           vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
           float d = -mv.z; gl_PointSize = max(2.0, uPx * 3.6 / d);
-          vCol = aData.y > 0.0 ? vec3(1.0, 0.95, 0.82) : vec3(1.0, 0.18, 0.12);
-          vA = (1.0 - smoothstep(180.0, 620.0, d)) * (0.75 + 0.25 * sin(uTime * 3.0 + aData.w * 40.0));
+          vCol = kind < 0.5 ? vec3(1.0, 0.95, 0.82) : vec3(1.0, 0.16, 0.1);
+          vA = (1.0 - smoothstep(180.0, 620.0, d)) * (0.75 + 0.25 * sin(uTime * 3.0 + fract(aData.w) * 80.0));
         }`,
       fragmentShader: `varying vec3 vCol; varying float vA; void main(){ vec2 q = gl_PointCoord - 0.5; float a = exp(-dot(q, q) * 18.0); gl_FragColor = vec4(vCol * 3.2, a * vA); }`,
     });
