@@ -57,6 +57,8 @@ body.clean:not(.fs) #show{display:block}
   .sub{display:none}
   #show{top:max(8px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));padding:9px 13px;opacity:.7}
 }
+/* touch screens have no H key: the ☰ button stays reachable when the panel is hidden, fullscreen included */
+@media (pointer:coarse){ body.clean #show{display:block} #show{font-size:17px;padding:10px 14px;opacity:.85;background:rgba(8,12,20,.6)} body.fs #show{opacity:.45} }
 /* phones held upright: ask to rotate */
 #rotate{position:fixed;inset:0;z-index:20;display:none;flex-direction:column;gap:14px;align-items:center;justify-content:center;background:rgba(4,6,10,.92);color:var(--fg);letter-spacing:.18em;text-transform:uppercase;font-size:12px;text-align:center}
 #rotate .ph{width:34px;height:58px;border:2px solid var(--acc2);border-radius:7px;animation:tilt 2.4s ease-in-out infinite}
@@ -1559,7 +1561,6 @@ function loop(){
 
 requestAnimationFrame(() => setTimeout(() => {
   try {
-    if (LOW) setClean(true);
     init(); resize();
     renderer.setAnimationLoop(loop);
     setTimeout(() => { $('loading').classList.add('done'); if (LOW && scene.background?.image){ scene.background.image.width = scene.background.image.height = 1; } }, 150);
