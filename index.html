@@ -525,6 +525,10 @@ function init(){
   /* ---------- environment ---------- */
   const envTex = makeCityEnv();
   scene.background = envTex;
+  // match the fog to the painted sky at the horizon, so the far city dissolves into it with no visible line
+  { const im = envTex.image, gx = im.getContext('2d'), y0 = Math.round(im.height * 0.5) - Math.round(im.height * 0.03), d = gx.getImageData(0, y0, im.width, Math.round(im.height * 0.03)).data;
+    let rr = 0, gg = 0, bb = 0, n = 0; for (let i = 0; i < d.length; i += 4 * 97){ rr += d[i]; gg += d[i + 1]; bb += d[i + 2]; n++; }
+    scene.fog.color.setRGB(rr / n / 255, gg / n / 255, bb / n / 255, THREE.SRGBColorSpace); }
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromEquirectangular(envTex).texture; pmrem.dispose();
   scene.environmentIntensity = 0.9;
@@ -1401,6 +1405,21 @@ function init(){
     });
     const cars = new THREE.Points(cg, carMat); cars.frustumCulled = false; scene.add(cars); anim.carMat = carMat;
   }
+  // a wall of mist around the camera: solid fog colour below the horizon, thinning out above it,
+  // so the ground's edge and the horizon line are never visible
+  {
+    const wm = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.BackSide, fog: false,
+      uniforms: { uCol: { value: scene.fog.color }, uFlash: { value: 0 } },
+      vertexShader: 'varying float vY; void main(){ vY = (modelMatrix * vec4(position, 1.0)).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform vec3 uCol; uniform float uFlash; varying float vY;
+        void main(){ float a = 1.0 - smoothstep(-30.0, 140.0, vY); a = pow(a, 0.8); gl_FragColor = vec4(uCol * (1.0 + uFlash * 1.2), a);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    });
+    anim.wall = new THREE.Mesh(new THREE.CylinderGeometry(620, 620, 900, 48, 1, true), wm); anim.wall.position.y = 0; anim.wall.renderOrder = -1; anim.wall.frustumCulled = false; scene.add(anim.wall);
+  }
   // thick fog banks between the apartment and the city, plus mist in the abyss below
   const fogTex = [0, 1, 2].map(makeFogTex);
   anim.fog = []; anim.fogMats = [];
@@ -1819,7 +1838,8 @@ function loop(){
   ru.uOpacity.value = 0.22 + 0.3 * r; rain.g.setDrawRange(0, Math.floor(RAIN_MAX * Math.pow(r, 1.25)) * 2);
   drips.mat.uniforms.uTime.value = tm; drips.g.setDrawRange(0, Math.floor(DRIP_MAX * Math.min(1, r * 1.6)) * 2);
   splash.mat.uniforms.uTime.value = tm; splash.g.setDrawRange(0, Math.floor(SPL_MAX * r));
-  scene.fog.far = 530 - r * 180; scene.fog.near = 40 - r * 10;
+  scene.fog.far = 430 - r * 150; scene.fog.near = 30 - r * 10;
+  anim.wall.position.set(camera.position.x, 0, camera.position.z);
   for (const f of anim.fog){ f.ang += f.w * dt * (0.4 + uniforms.wind.value * 4); f.sp.position.x = Math.cos(f.ang) * f.r; f.sp.position.z = Math.sin(f.ang) * f.r; }
 
   // pond ripples
@@ -1864,7 +1884,7 @@ function loop(){
   let flash = 0; for (const s of strikes) if (T >= s) flash += Math.exp(-(T - s) * 13) * (s === strikes[0] ? 1 : 0.7);
   flash = Math.min(flash, 1.4);
   L.hemi.intensity = 0.45 + flash * 2.2; L.moon.intensity = 0.7 + flash * 5; scene.backgroundIntensity = 1 + flash * 1.4;
-  for (const m of anim.fogMats) m.color.copy(m.userData.base).multiplyScalar(1 + flash * 1.6); ru.uFlash.value = Math.min(1, flash * 0.5);
+  for (const m of anim.fogMats) m.color.copy(m.userData.base).multiplyScalar(1 + flash * 1.6); anim.wall.material.uniforms.uFlash.value = flash; ru.uFlash.value = Math.min(1, flash * 0.5);
 
   // camera tween
   if (tween){ tween.k = Math.min(1, tween.k + dt / 1.6); const e = tween.k < 0.5 ? 4 * tween.k ** 3 : 1 - (-2 * tween.k + 2) ** 3 / 2;
